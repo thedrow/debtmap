@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "rust";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6b8f6330.js";
+            window.path_to_searchindex_js = "../searchindex-91b1b841.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-94861fa4.js"></script>
@@ -239,7 +239,7 @@ pub enum Language {
 <p>The <code>[languages]</code> section in your <code>debtmap.toml</code> configures language analysis.</p>
 <p><strong>Source</strong>: <code>src/config/languages.rs:4-22</code> (LanguagesConfig struct)</p>
 <pre><code class="language-toml">[languages]
-enabled = ["rust", "python", "javascript", "typescript", "go", "solidity"]
+enabled = ["rust", "python", "javascript", "typescript", "go", "solidity", "nix"]
 
 [languages.rust]
 detect_dead_code = false       # Disabled by default for Rust
@@ -263,6 +263,12 @@ detect_duplication = true
 
 [languages.go]
 detect_dead_code = true
+detect_complexity = true
+detect_duplication = true
+generated_code = "suppress_debt"
+
+[languages.nix]
+detect_dead_code = false
 detect_complexity = true
 detect_duplication = true
 generated_code = "suppress_debt"
@@ -411,9 +417,9 @@ function settle(uint256 state) public { ... }
 <h2 id="enabling-languages"><a class="header" href="#enabling-languages">Enabling Languages</a></h2>
 <p>Specify which languages to analyze with the <code>enabled</code> array:</p>
 <pre><code class="language-toml">[languages]
-enabled = ["rust", "python", "javascript", "typescript", "go", "solidity"]
+enabled = ["rust", "python", "javascript", "typescript", "go", "solidity", "nix"]
 </code></pre>
-<p>The documented and implemented user-facing language set is Rust, Python, JavaScript, TypeScript, Go, and Solidity.</p>
+<p>The documented and implemented user-facing language set is Rust, Python, JavaScript, TypeScript, Go, Solidity, and Nix.</p>
 <h2 id="feature-defaults"><a class="header" href="#feature-defaults">Feature Defaults</a></h2>
 <p><strong>Source</strong>: <code>src/config/languages.rs:40-61</code></p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
