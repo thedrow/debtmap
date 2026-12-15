@@ -252,14 +252,10 @@ fn build_unified_output(
     }
 }
 
-/// Convert analysis results to unified output format
+/// Convert analysis results to the legacy v3 unified output.
 ///
-/// This is the main entry point that orchestrates the conversion pipeline:
-/// 1. Collect all items from analysis
-/// 2. Convert to unified format with invariant validation
-/// 3. Deduplicate and sort by score
-/// 4. Calculate summary statistics
-/// 5. Build final output
+/// v4-only fields (`metrics.crap`, `llm_editability`) are omitted. Markdown and
+/// the v4 JSON envelope include them via [`convert_analysis`].
 pub fn convert_to_unified_format(
     analysis: &crate::priority::UnifiedAnalysis,
     include_scoring_details: bool,
@@ -277,7 +273,11 @@ pub fn convert_to_unified_format_with_v4_metrics(
     convert_analysis(analysis, include_scoring_details, true)
 }
 
-fn convert_analysis(
+/// Convert analysis results.
+///
+/// `include_v4_fields` adds CRAP and the LLM editability estimate. The v3 JSON
+/// path leaves it false; markdown and the v4 receipt path set it true.
+pub(crate) fn convert_analysis(
     analysis: &crate::priority::UnifiedAnalysis,
     include_scoring_details: bool,
     include_v4_fields: bool,

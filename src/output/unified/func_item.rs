@@ -12,6 +12,7 @@ use super::priority::Priority;
 #[cfg(debug_assertions)]
 use super::priority::assert_priority_invariants;
 use crate::config::get_crap_config;
+use crate::llm::LlmEditabilityOutput;
 use crate::priority::{DebtType, FunctionRole, UnifiedDebtItem};
 use crate::risk::crap::crap_for_item;
 use serde::{Deserialize, Serialize};
@@ -55,6 +56,9 @@ pub struct FunctionDebtItemOutput {
     /// Contextual risk impact from providers such as git history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contextual_risk: Option<ContextualRiskImpactOutput>,
+    /// Per-model LLM editability estimate; omitted when the feature is disabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_editability: Option<LlmEditabilityOutput>,
 }
 
 impl FunctionDebtItemOutput {
@@ -299,7 +303,21 @@ impl FunctionDebtItemOutput {
                 .contextual_risk
                 .as_ref()
                 .map(ContextualRiskImpactOutput::from_contextual_risk),
+            llm_editability: include_v4_fields
+                .then(|| llm_editability_output(item))
+                .flatten(),
         }
+    }
+}
+
+/// Editability estimate for one item.
+///
+/// `evaluator` keeps configuration errors. Output omits the section in that case;
+/// the process entry point already rejected the configuration before analysis.
+fn llm_editability_output(item: &UnifiedDebtItem) -> Option<LlmEditabilityOutput> {
+    match crate::llm::evaluator() {
+        Ok(Some(evaluator)) => Some(evaluator.evaluate(item)),
+        Ok(None) | Err(_) => None,
     }
 }
 
@@ -402,7 +420,7 @@ pub struct FunctionMetricsOutput {
     /// CRAP score (`cc² · (1 − cov)³ + cc`).
     ///
     /// Populated only when v4 metric fields are enabled for the export path and coverage
-    /// data was provided; legacy v3 JSON omits this field even when LCOV is present.
+    /// data was provided; omitted otherwise (legacy v3 JSON omits it even when LCOV is present).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crap: Option<f64>,
 }
@@ -675,6 +693,7 @@ mod tests {
             context: None,
             git_history: None,
             contextual_risk: None,
+            llm_editability: None,
         };
 
         // Serialize and deserialize
@@ -688,6 +707,7 @@ mod tests {
 
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert!(!value["metrics"].as_object().unwrap().contains_key("crap"));
+        assert!(!value.as_object().unwrap().contains_key("llm_editability"));
     }
 
     #[test]
@@ -763,6 +783,7 @@ mod tests {
             context: None,
             git_history: None,
             contextual_risk: None,
+            llm_editability: None,
         };
 
         let json = serde_json::to_string(&item).unwrap();
