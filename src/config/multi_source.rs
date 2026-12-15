@@ -37,8 +37,8 @@
 //! }
 //! ```
 
+use foldhash::{HashMap, HashMapExt};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::env;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -648,7 +648,7 @@ pub fn display_config_sources(traced: &TracedConfig) {
     println!();
 
     let mut fields: Vec<_> = traced.all_field_sources().iter().collect();
-    fields.sort_by(|(left, _), (right, _)| left.cmp(right));
+    fields.sort_by_key(|(left, _)| *left);
     for (path, source) in fields {
         println!("  {} = <value>", path);
         println!("    from: {}", source);

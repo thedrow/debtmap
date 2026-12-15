@@ -1,3 +1,5 @@
+use crate::analyzers::typescript::orchestration::JsFileFacts;
+use crate::collections::DashMap;
 use crate::debt::suppression_audit::SuppressionAudit;
 use crate::{
     builders::unified_analysis_phases::phases::scoring::{
@@ -19,11 +21,10 @@ use crate::{
     time_span,
 };
 use chrono::{DateTime, Utc};
-use dashmap::DashMap;
+use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use indicatif::ParallelProgressIterator;
 use parking_lot::Mutex;
 use rayon::prelude::*;
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -128,7 +129,7 @@ impl OptimizedTestDetector {
         Self {
             call_graph,
             test_roots,
-            reachability_cache: DashMap::new(),
+            reachability_cache: DashMap::default(),
         }
     }
 
@@ -260,6 +261,7 @@ pub struct ParallelUnifiedAnalysisBuilder {
     /// Pre-extracted file data from unified extraction phase (spec 213).
     /// When present, avoids re-parsing files during analysis.
     extracted_data: Option<Arc<HashMap<PathBuf, ExtractedFileData>>>,
+    js_facts: HashMap<PathBuf, Arc<JsFileFacts>>,
 }
 
 impl ParallelUnifiedAnalysisBuilder {
@@ -276,6 +278,7 @@ impl ParallelUnifiedAnalysisBuilder {
             suppression_audit: SuppressionAudit::default(),
             analysis_policy: AnalysisPolicy::from_config(crate::config::get_config()),
             extracted_data: None,
+            js_facts: HashMap::new(),
         }
     }
 
@@ -291,6 +294,12 @@ impl ParallelUnifiedAnalysisBuilder {
     /// analysis without re-parsing files. This prevents proc-macro2 SourceMap overflow.
     pub fn with_extracted_data(mut self, extracted: HashMap<PathBuf, ExtractedFileData>) -> Self {
         self.extracted_data = Some(Arc::new(extracted));
+        self
+    }
+
+    /// Reuse JS/TS facts gathered while files were parsed.
+    pub fn with_js_facts(mut self, js_facts: HashMap<PathBuf, Arc<JsFileFacts>>) -> Self {
+        self.js_facts = js_facts;
         self
     }
 
@@ -846,6 +855,7 @@ impl ParallelUnifiedAnalysisBuilder {
                 crate::builders::unified_analysis_phases::phases::file_analysis::FileAnalysisFacts {
                     content: file_content,
                     extracted,
+                    js: self.js_facts.get(file_path).map(Arc::as_ref),
                     line_count: self.line_count_index.get(file_path).copied(),
                 },
                 coverage_data,
@@ -1070,7 +1080,7 @@ fn record_file_progress(
     let Ok(mut last) = last_update.try_lock() else {
         return;
     };
-    if current % 10 != 0 && last.elapsed() <= Duration::from_millis(100) {
+    if !current.is_multiple_of(10) && last.elapsed() <= Duration::from_millis(100) {
         return;
     }
     if let Some(manager) = ProgressManager::global() {
@@ -1119,7 +1129,7 @@ fn add_unified_items(unified: &mut UnifiedAnalysis, items: Vec<UnifiedDebtItem>)
 }
 
 fn apply_analysis_policy(unified: &mut UnifiedAnalysis, policy: &AnalysisPolicy) {
-    let mut generated_allowed = std::collections::HashMap::new();
+    let mut generated_allowed = foldhash::HashMap::new();
     unified.items = unified
         .items
         .iter()
@@ -1186,7 +1196,7 @@ fn update_finalization_subtask(current: usize, total: usize) {
         return;
     };
 
-    let should_refresh = current == total || current == 1 || current % 10 == 0;
+    let should_refresh = current == total || current == 1 || current.is_multiple_of(10);
     if should_refresh {
         manager.tui_update_subtask(
             5,

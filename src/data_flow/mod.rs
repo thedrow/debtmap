@@ -12,8 +12,10 @@
 
 use crate::analysis::data_flow::DataFlowAnalysis;
 use crate::priority::{call_graph::CallGraph, call_graph::FunctionId};
+#[cfg(test)]
+use foldhash::HashSetExt;
+use foldhash::{HashMap, HashMapExt, HashSet};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
 
 pub mod population;
 

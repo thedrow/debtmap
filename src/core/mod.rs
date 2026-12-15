@@ -24,8 +24,8 @@ pub mod traits;
 pub mod types;
 
 use chrono::{DateTime, Utc};
+use foldhash::HashMap;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -38,6 +38,13 @@ pub struct AnalysisResults {
     pub duplications: Vec<DuplicationBlock>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub file_contexts: HashMap<PathBuf, crate::analysis::FileContext>,
+    /// JS/TS facts reused by later phases. Stays public because this struct is
+    /// built field-by-field from integration tests (a separate crate); a
+    /// `pub(crate)` field could neither be set nor omitted there. Serde skips
+    /// it, and `JsFileFacts` exposes no public fields.
+    #[serde(skip)]
+    pub js_facts:
+        HashMap<PathBuf, std::sync::Arc<crate::analyzers::typescript::orchestration::JsFileFacts>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -420,6 +427,9 @@ pub struct FileMetrics {
     pub module_scope: Option<ast::ModuleScopeAnalysis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub classes: Option<Vec<ast::ClassDef>>,
+    /// JS/TS facts reused by later phases instead of reparsing the file.
+    #[serde(skip)]
+    pub js_facts: Option<std::sync::Arc<crate::analyzers::typescript::orchestration::JsFileFacts>>,
 }
 
 impl FileMetrics {

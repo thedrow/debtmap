@@ -28,6 +28,31 @@ fn extract_jobs(command: &Commands) -> usize {
     }
 }
 
+fn apply_cache_budgets(command: &Commands) {
+    let (parse_cache_mb, resolution_cache_mb, canonical_cache_mb) = match command {
+        Commands::Analyze {
+            parse_cache_mb,
+            resolution_cache_mb,
+            canonical_cache_mb,
+            ..
+        }
+        | Commands::Validate {
+            parse_cache_mb,
+            resolution_cache_mb,
+            canonical_cache_mb,
+            ..
+        } => (*parse_cache_mb, *resolution_cache_mb, *canonical_cache_mb),
+        _ => (
+            debtmap::core::parsing::DEFAULT_PARSE_CACHE_MB,
+            debtmap::analyzers::DEFAULT_RESOLUTION_CACHE_MB,
+            debtmap::priority::call_graph::DEFAULT_CANONICAL_CACHE_MB,
+        ),
+    };
+    debtmap::core::parsing::set_parse_cache_mb(parse_cache_mb);
+    debtmap::analyzers::set_resolution_cache_mb(resolution_cache_mb);
+    debtmap::priority::call_graph::set_canonical_cache_mb(canonical_cache_mb);
+}
+
 /// Parse CLI arguments, supporting ARGUMENTS environment variable for backward compatibility.
 ///
 /// This is a pure function that encapsulates the CLI parsing logic.
@@ -74,7 +99,9 @@ fn install_runtime_config(command: &Commands) -> Result<()> {
 
     let config = apply_llm_cli_flags(traced.into_config(), command);
     if matches!(command, Commands::Analyze { .. }) {
-        debtmap::llm::evaluator_for(&config)
+        // Validation only. Scoring uses AnalyzeConfig.reference_time, installed
+        // before the process-wide evaluator is built.
+        debtmap::llm::evaluator_for(&config, chrono::Utc::now())
             .map_err(|e| anyhow::anyhow!("Invalid LLM editability configuration: {e}"))?;
     }
     debtmap::config::install_config(config)
@@ -139,6 +166,7 @@ fn main_inner() -> Result<()> {
 
     // Configure rayon only after all process-environment setup is complete.
     configure_thread_pool(get_worker_count(extract_jobs(&cli.command)));
+    apply_cache_budgets(&cli.command);
 
     // Create the dependency injection container once at startup
     let _container = Arc::new(create_app_container()?);

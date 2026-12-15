@@ -20,6 +20,8 @@ use crate::output::unified::{
 };
 use crate::priority::GodObjectIndicators;
 use crate::risk::RiskInsight;
+#[cfg(test)]
+use foldhash::HashMapExt;
 use std::fmt::Write as FmtWrite;
 use std::io::Write;
 
@@ -220,6 +222,23 @@ pub mod format {
                 factors.join(", ")
             )
             .unwrap();
+        }
+        if let Some(c) = &llm.churn {
+            writeln!(
+                out,
+                "- Recent LLM Churn ({}d): {} LLM edits, {} fixes after LLM edits, \
+                 {} reverted LLM edits, {}, {} proven LLM edits",
+                c.window_days,
+                c.llm_edits,
+                c.fixes_after_llm_edit,
+                c.reverts_of_llm_edits,
+                crate::llm::fix_burst_text(c),
+                c.proven_llm_edits
+            )
+            .unwrap();
+            if let Some(cross) = crate::llm::cross_scope_text(c) {
+                writeln!(out, "- Cross-scope fallout: {cross}").unwrap();
+            }
         }
         if !llm.actions.is_empty() {
             writeln!(out, "- Actions:").unwrap();
@@ -995,7 +1014,7 @@ mod tests {
                     file: 0,
                     function: 0,
                 },
-                by_category: std::collections::HashMap::new(),
+                by_category: foldhash::HashMap::new(),
                 score_distribution: crate::output::unified::ScoreDistribution {
                     critical: 0,
                     high: 0,

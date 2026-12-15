@@ -1,5 +1,7 @@
 use anyhow::Result;
-use std::collections::{HashMap, HashSet};
+#[cfg(test)]
+use foldhash::HashMapExt;
+use foldhash::{HashMap, HashSet};
 
 use crate::comparison::location_matcher::LocationMatcher;
 use crate::comparison::types::*;
@@ -577,7 +579,7 @@ mod tests {
             has_coverage_data: false,
             timings: None,
             stats: crate::priority::FilterStatistics::new(),
-            analyzed_files: std::collections::HashMap::new(),
+            analyzed_files: foldhash::HashMap::new(),
             suppression_audit: Default::default(),
         }
     }

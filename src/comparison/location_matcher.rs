@@ -1,6 +1,8 @@
 use anyhow::Result;
 
 use crate::priority::{UnifiedAnalysis, UnifiedDebtItem};
+#[cfg(test)]
+use foldhash::HashMapExt;
 
 /// Location pattern for matching debt items
 #[derive(Debug, Clone, PartialEq)]
@@ -445,7 +447,7 @@ mod tests {
             has_coverage_data: false,
             timings: None,
             stats: crate::priority::FilterStatistics::new(),
-            analyzed_files: std::collections::HashMap::new(),
+            analyzed_files: foldhash::HashMap::new(),
             suppression_audit: Default::default(),
         }
     }

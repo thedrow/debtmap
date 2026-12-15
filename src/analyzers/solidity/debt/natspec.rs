@@ -1,6 +1,7 @@
 //! NatSpec parsing and documentation quality checks for Solidity functions.
 
-use std::collections::{HashMap, HashSet};
+use crate::analyzers::syntax_tree::walk_nodes;
+use foldhash::{HashMap, HashMapExt, HashSet};
 use std::path::Path;
 
 use tree_sitter::Node;
@@ -8,7 +9,6 @@ use tree_sitter::Node;
 use crate::analyzers::solidity::parser::{node_line, node_text};
 pub use crate::analyzers::solidity::types::SolidityFunctionSignature as FunctionSignature;
 use crate::analyzers::solidity::types::SolidityFunctionSignatures;
-use crate::analyzers::syntax_tree::walk_nodes;
 use crate::core::ast::SolidityAst;
 use crate::core::{DebtItem, DebtType, FunctionMetrics, Priority};
 
@@ -476,7 +476,7 @@ mod tests {
     fn test_detects_missing_param_and_stale_param() {
         let doc = NatSpecDoc {
             notice: Some("Does something".to_string()),
-            params: HashMap::from([
+            params: crate::collections::map_from([
                 ("old".to_string(), "Old param".to_string()),
                 ("amount".to_string(), "Amount".to_string()),
             ]),

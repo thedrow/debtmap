@@ -37,9 +37,9 @@ use crate::effects::{
 };
 use crate::env::{AnalysisEnv, RealEnv};
 use crate::errors::AnalysisError;
+use foldhash::{HashMap, HashMapExt, HashSet};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use stillwater::effect::prelude::*;
@@ -264,6 +264,7 @@ fn filter_file_result(
 
 fn excluded_file_result(path: &Path, content: &str) -> FileAnalysisResult {
     let metrics = FileMetrics {
+        js_facts: None,
         path: path.to_path_buf(),
         language: Language::from_path(path),
         complexity: Default::default(),
@@ -670,12 +671,15 @@ fn analyze_file_content_with_config(
     };
 
     let language = Language::from_path(path);
-    let analyzer = get_analyzer_for_mode(
+    let mut analyzer = get_analyzer_for_mode(
         language,
         generated_mode,
         nix_generated_mode,
         solidity_config,
     );
+    if std::env::var("DEBTMAP_NO_GOD_OBJECT").is_ok() {
+        analyzer.set_detect_god_object(false);
+    }
 
     let ast = analyzer
         .parse(content, path.to_path_buf())
@@ -1180,6 +1184,7 @@ mod tests {
     fn test_file_analysis_result_new() {
         let path = PathBuf::from("test.rs");
         let metrics = FileMetrics {
+            js_facts: None,
             path: path.clone(),
             language: Language::Rust,
             complexity: Default::default(),
@@ -1202,6 +1207,7 @@ mod tests {
     fn test_file_analysis_result_with_timing() {
         let path = PathBuf::from("test.rs");
         let metrics = FileMetrics {
+            js_facts: None,
             path: path.clone(),
             language: Language::Rust,
             complexity: Default::default(),

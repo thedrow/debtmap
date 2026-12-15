@@ -125,7 +125,7 @@ mod tests {
         Location, UnifiedDebtItem, UnifiedScore,
     };
     use chrono::Utc;
-    use std::collections::HashMap;
+    use foldhash::{HashMap, HashMapExt};
     use std::io::Cursor;
     use std::path::PathBuf;
 
@@ -237,13 +237,14 @@ mod tests {
             has_coverage_data: false,
             timings: None,
             stats: crate::priority::FilterStatistics::new(),
-            analyzed_files: std::collections::HashMap::new(),
+            analyzed_files: foldhash::HashMap::new(),
             suppression_audit: Default::default(),
         }
     }
 
     fn create_test_results_with_debt() -> AnalysisResults {
         AnalysisResults {
+            js_facts: Default::default(),
             project_path: PathBuf::from("/test"),
             timestamp: Utc::now(),
             complexity: ComplexityReport {
@@ -294,7 +295,7 @@ mod tests {
                 circular: vec![],
             },
             duplications: vec![],
-            file_contexts: std::collections::HashMap::new(),
+            file_contexts: foldhash::HashMap::new(),
         }
     }
 

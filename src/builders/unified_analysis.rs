@@ -31,7 +31,7 @@ use crate::priority::{
 };
 use crate::risk;
 use anyhow::Result;
-use std::collections::HashSet;
+use foldhash::HashSet;
 use std::path::{Path, PathBuf};
 
 const ANALYSIS_THREAD_STACK_SIZE: usize = 8 * 1024 * 1024;
@@ -158,6 +158,9 @@ pub fn perform_unified_analysis_with_options(
         parallel: options.parallel,
         jobs: options.jobs,
         extracted_data: options.extracted_data,
+        // Arc clone: the map of facts stays on the results for anything that
+        // still reads it, while this stage owns the copy it hands downstream.
+        js_facts: options.results.js_facts.clone(),
         reference_time: options.reference_time,
     });
     result.suppression_audit = result
@@ -180,8 +183,7 @@ struct CallGraphStageOptions<'a> {
     verbose_macro_warnings: bool,
     show_macro_stats: bool,
     rust_files: Option<&'a [PathBuf]>,
-    extracted_data:
-        Option<&'a std::collections::HashMap<PathBuf, crate::extraction::ExtractedFileData>>,
+    extracted_data: Option<&'a foldhash::HashMap<PathBuf, crate::extraction::ExtractedFileData>>,
 }
 
 struct CallGraphStageResult {
@@ -202,7 +204,12 @@ fn build_call_graph_stage(
     let (framework_exclusions, function_pointer_used_functions) =
         build_rust_call_graph(&mut call_graph, &options)?;
     add_framework_role_evidence(&mut call_graph, &framework_exclusions);
-    process_js_ts_call_graph(results, options.project_path, &mut call_graph);
+    process_js_ts_call_graph(
+        results,
+        options.project_path,
+        &mut call_graph,
+        options.parallel,
+    );
     super::go_call_resolution::add_resolved_calls(&mut call_graph, &results.complexity.metrics);
     super::solidity_call_resolution::add_resolved_calls(
         &mut call_graph,
@@ -243,7 +250,9 @@ fn build_rust_call_graph(
     info!("Building call graph");
 
     let result = match options.extracted_data {
-        Some(extracted) => build_extracted_call_graph(call_graph, extracted),
+        Some(extracted) => {
+            build_extracted_call_graph(call_graph, extracted, options.parallel, options.jobs)
+        }
         None if options.parallel => build_call_graph_with_progress(
             options.project_path,
             call_graph,
@@ -266,11 +275,17 @@ fn build_rust_call_graph(
 
 fn build_extracted_call_graph(
     call_graph: &mut CallGraph,
-    extracted: &std::collections::HashMap<PathBuf, crate::extraction::ExtractedFileData>,
+    extracted: &foldhash::HashMap<PathBuf, crate::extraction::ExtractedFileData>,
+    parallel: bool,
+    jobs: usize,
 ) -> (HashSet<FunctionId>, HashSet<FunctionId>) {
     info!("Building call graph from extracted data (spec 214)");
-    let (graph, exclusions, fn_pointers) =
-        parallel_call_graph::build_call_graph_from_extracted(std::mem::take(call_graph), extracted);
+    let (graph, exclusions, fn_pointers) = parallel_call_graph::build_call_graph_from_extracted(
+        std::mem::take(call_graph),
+        extracted,
+        parallel,
+        jobs,
+    );
     *call_graph = graph;
     (exclusions, fn_pointers)
 }
@@ -279,6 +294,7 @@ fn process_js_ts_call_graph(
     results: &AnalysisResults,
     project_path: &Path,
     call_graph: &mut CallGraph,
+    parallel: bool,
 ) {
     let js_ts_files = collect_js_ts_files(results);
     if js_ts_files.is_empty() {
@@ -296,6 +312,8 @@ fn process_js_ts_call_graph(
         project_path,
         call_graph,
         Some(&js_ts_files),
+        &results.js_facts,
+        parallel,
     ) {
         warn!("Failed to process TypeScript call graph: {}", e);
     }
@@ -308,7 +326,7 @@ fn collect_js_ts_files(results: &AnalysisResults) -> Vec<PathBuf> {
         .iter()
         .filter(|m| is_js_ts_file(&m.file))
         .map(|m| m.file.clone())
-        .collect::<std::collections::HashSet<_>>()
+        .collect::<foldhash::HashSet<_>>()
         .into_iter()
         .collect();
     files.sort();
@@ -443,8 +461,11 @@ struct DebtScoringOptions<'a> {
     project_path: &'a Path,
     parallel: bool,
     jobs: usize,
-    extracted_data:
-        Option<std::collections::HashMap<PathBuf, crate::extraction::ExtractedFileData>>,
+    extracted_data: Option<foldhash::HashMap<PathBuf, crate::extraction::ExtractedFileData>>,
+    js_facts: foldhash::HashMap<
+        PathBuf,
+        std::sync::Arc<crate::analyzers::typescript::orchestration::JsFileFacts>,
+    >,
     reference_time: chrono::DateTime<chrono::Utc>,
 }
 
@@ -472,6 +493,7 @@ fn run_debt_scoring_stage(options: DebtScoringOptions<'_>) -> UnifiedAnalysis {
             options.parallel,
             options.jobs,
             options.extracted_data,
+            options.js_facts,
             options.reference_time,
         );
         debug!(
@@ -520,6 +542,7 @@ pub fn create_unified_analysis_with_exclusions(
         false,
         0,
         None, // Compatibility path uses metric facts without hidden source I/O
+        Default::default(),
         reference_time,
     )
 }
@@ -544,8 +567,10 @@ fn create_unified_analysis_with_exclusions_and_timing(
     project_path: &Path,
     parallel: bool,
     jobs: usize,
-    extracted_data: Option<
-        std::collections::HashMap<PathBuf, crate::extraction::ExtractedFileData>,
+    extracted_data: Option<foldhash::HashMap<PathBuf, crate::extraction::ExtractedFileData>>,
+    js_facts: foldhash::HashMap<
+        PathBuf,
+        std::sync::Arc<crate::analyzers::typescript::orchestration::JsFileFacts>,
     >,
     reference_time: chrono::DateTime<chrono::Utc>,
 ) -> UnifiedAnalysis {
@@ -564,6 +589,7 @@ fn create_unified_analysis_with_exclusions_and_timing(
         risk_analyzer,
         project_path,
         extracted_data,
+        js_facts,
         reference_time,
     )
 }
@@ -583,8 +609,10 @@ fn create_scheduled_analysis(
     coverage_time: std::time::Duration,
     risk_analyzer: Option<risk::RiskAnalyzer>,
     project_path: &Path,
-    extracted_data: Option<
-        std::collections::HashMap<PathBuf, crate::extraction::ExtractedFileData>,
+    extracted_data: Option<foldhash::HashMap<PathBuf, crate::extraction::ExtractedFileData>>,
+    js_facts: foldhash::HashMap<
+        PathBuf,
+        std::sync::Arc<crate::analyzers::typescript::orchestration::JsFileFacts>,
     >,
     reference_time: chrono::DateTime<chrono::Utc>,
 ) -> UnifiedAnalysis {
@@ -612,6 +640,7 @@ fn create_scheduled_analysis(
             risk_analyzer,
             project_path,
             extracted_data,
+            js_facts,
             options,
         )
     })
@@ -652,8 +681,10 @@ fn execute_parallel_analysis(
     coverage_time: std::time::Duration,
     risk_analyzer: Option<risk::RiskAnalyzer>,
     project_path: &Path,
-    extracted_data: Option<
-        std::collections::HashMap<PathBuf, crate::extraction::ExtractedFileData>,
+    extracted_data: Option<foldhash::HashMap<PathBuf, crate::extraction::ExtractedFileData>>,
+    js_facts: foldhash::HashMap<
+        PathBuf,
+        std::sync::Arc<crate::analyzers::typescript::orchestration::JsFileFacts>,
     >,
     options: parallel_unified_analysis::ParallelUnifiedAnalysisOptions,
 ) -> UnifiedAnalysis {
@@ -667,6 +698,7 @@ fn execute_parallel_analysis(
     if let Some(extracted) = extracted_data {
         builder = builder.with_extracted_data(extracted);
     }
+    builder = builder.with_js_facts(js_facts);
 
     if let Some(analyzer) = risk_analyzer {
         builder = builder.with_risk_analyzer(analyzer);

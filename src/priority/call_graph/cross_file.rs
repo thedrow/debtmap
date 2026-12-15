@@ -1,14 +1,15 @@
 //! Cross-file call resolution for handling method calls across modules
 
 use super::types::{CallGraph, FunctionCall, FunctionId};
+use foldhash::HashMapExt;
 #[allow(unused_imports)]
 use std::path::{Path, PathBuf};
 
 impl CallGraph {
     /// Build a map of all functions by name
     #[allow(dead_code)]
-    fn build_function_name_map(&self) -> std::collections::HashMap<String, Vec<FunctionId>> {
-        let mut functions_by_name = std::collections::HashMap::new();
+    fn build_function_name_map(&self) -> foldhash::HashMap<String, Vec<FunctionId>> {
+        let mut functions_by_name = foldhash::HashMap::new();
 
         // Sort keys for deterministic map building (Spec 214 fix)
         let mut sorted_keys: Vec<_> = self.nodes.keys().collect();
@@ -301,7 +302,7 @@ impl CallGraph {
 
                 // Update progress counter
                 let count = processed_counter.fetch_add(1, Ordering::Relaxed) + 1;
-                if count % 100 == 0 || count == total_calls {
+                if count.is_multiple_of(100) || count == total_calls {
                     progress.set_position(count as u64);
                 }
 
@@ -365,7 +366,7 @@ impl CallGraph {
 mod tests {
     use super::*;
     use crate::priority::call_graph::CallType;
-    use std::collections::HashSet;
+    use foldhash::HashSet;
     use std::sync::Arc;
     use std::thread;
 

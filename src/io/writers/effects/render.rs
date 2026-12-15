@@ -87,7 +87,7 @@ mod tests {
     use crate::env::AnalysisEnv;
     use crate::testkit::DebtmapTestEnv;
     use chrono::Utc;
-    use std::collections::HashMap;
+    use foldhash::{HashMap, HashMapExt};
     use std::path::{Path, PathBuf};
 
     fn create_test_results() -> AnalysisResults {
@@ -134,6 +134,7 @@ mod tests {
         }];
 
         AnalysisResults {
+            js_facts: Default::default(),
             project_path: PathBuf::from("/test/project"),
             timestamp: Utc::now(),
             complexity: ComplexityReport {
