@@ -11,8 +11,7 @@ use super::activity::{TopicFix, conventional_fix_scope};
 use super::git2_provider::{FileCommitScan, is_bug_fix_message};
 use bm25::{DefaultTokenizer, Language, Tokenizer};
 use chrono::{DateTime, Utc};
-use crate::collections::{HashMap, HashMapExt};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 type Terms = HashSet<String>;
 
@@ -251,7 +250,7 @@ mod tests {
             date: now() - Duration::days(days_ago),
             message: message.to_string(),
             author_email: String::new(),
-            file_churn: crate::collections::HashMap::new(),
+            file_churn: HashMap::new(),
         }
     }
 
