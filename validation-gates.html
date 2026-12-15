@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "rust";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-dedc95d2.js";
+            window.path_to_searchindex_js = "searchindex-6b8f6330.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-94861fa4.js"></script>
@@ -197,7 +197,11 @@
 <li><a href="#cicd-examples">CI/CD Examples</a></li>
 <li><a href="#migrating-from-deprecated-thresholds">Migrating from Deprecated Thresholds</a></li>
 <li><a href="#troubleshooting">Troubleshooting</a></li>
-<li><a href="#best-practices">Best Practices</a></li>
+<li><a href="#best-practices">Best Practices</a>
+<ul>
+<li><a href="#pre-commit-hook-integration">Pre-Commit Hook Integration</a></li>
+</ul>
+</li>
 </ul>
 <h2 id="validate-vs-analyze"><a class="header" href="#validate-vs-analyze">Validate vs Analyze</a></h2>
 <p>Understanding when to use each command is crucial:</p>
@@ -915,17 +919,53 @@ max_average_complexity = 15.0
 min_coverage_percentage = 50.0
 </code></pre>
 <h3 id="pre-commit-hook-integration"><a class="header" href="#pre-commit-hook-integration">Pre-Commit Hook Integration</a></h3>
-<p>Add validation as a pre-commit hook:</p>
+<p>The recommended setup is <a href="https://pre-commit.com/">pre-commit</a>. Add Debtmap to <code>.pre-commit-config.yaml</code>:</p>
+<pre><code class="language-yaml">repos:
+  - repo: https://github.com/iepathos/debtmap
+    rev: &lt;release-tag&gt;  # first release that ships .pre-commit-hooks.yaml
+    hooks:
+      - id: debtmap
+</code></pre>
+<p>This runs <code>debtmap validate .</code> and fails the commit when quality gates are exceeded. Thresholds come from <code>.debtmap.toml</code> (<code>debtmap init</code>) or from hook <code>args</code>.</p>
+<p>The <code>debtmap</code> hook compiles this repository at the pinned <code>rev</code> and requires a Rust toolchain. On Windows that build also needs Perl, because it vendors OpenSSL. Use <code>debtmap-system</code> if <code>debtmap</code> is already installed on <code>PATH</code>, or if Perl is not installed:</p>
+<pre><code class="language-yaml">      - id: debtmap-system
+</code></pre>
+<p>Override arguments to pass extra flags (replacing the defaults):</p>
+<pre><code class="language-yaml">      - id: debtmap
+        args: [validate, ., -v, --max-debt-density, "30"]
+</code></pre>
+<p>Install the git hook after editing the config:</p>
+<pre><code class="language-bash">pre-commit install
+</code></pre>
+<p>Alternatively, install the raw git hook from <code>hooks/pre-commit</code>. It calls a <code>debtmap</code> binary already on <code>PATH</code> and differs from the pre-commit hooks above in three ways:</p>
+<ul>
+<li><strong>Fails closed.</strong> If <code>debtmap</code> is not on <code>PATH</code>, it prints <code>debtmap is not installed or not on PATH</code> and exits 1. The commit is blocked, not skipped with a warning.</li>
+<li><strong>Forwards the exit code.</strong> It <code>exec</code>s <code>debtmap validate . -v</code>, so git sees debtmap’s status rather than a rewritten <code>1</code>.</li>
+<li><strong>Skips merge and rebase commits.</strong> If <code>MERGE_HEAD</code> or <code>REBASE_HEAD</code> exists, the hook exits 0 without running debtmap. Git still invokes <code>pre-commit</code> for the commit that finishes a conflicted merge or a rebase, and that commit should record the integration rather than be blocked on debt thresholds.</li>
+</ul>
+<p>The pre-commit framework hooks do not skip those states. pre-commit runs <code>debtmap validate .</code> directly, and a missing <code>debtmap</code> or a non-zero status fails the commit.</p>
 <pre><code class="language-bash"># .git/hooks/pre-commit
-#!/bin/bash
-echo "Running debtmap validation..."
-if debtmap validate . -v; then
-    echo "✅ Validation passed"
+#!/bin/sh
+# Raw git pre-commit hook for a debtmap binary already on PATH.
+#
+# Fails closed: a missing debtmap prints an error and exits 1. The commit
+# is blocked rather than skipped with a warning.
+# Forwards status: exec replaces this shell, so git sees debtmap's exit code.
+# Skips merge and rebase: git still runs pre-commit for the commit that
+# finishes a conflicted merge or a rebase. Those commits should record the
+# integration, not be blocked on debt thresholds.
+
+if git rev-parse -q --verify MERGE_HEAD &gt;/dev/null 2&gt;&amp;1 \
+    || git rev-parse -q --verify REBASE_HEAD &gt;/dev/null 2&gt;&amp;1; then
     exit 0
-else
-    echo "❌ Validation failed - commit blocked"
+fi
+
+if ! command -v debtmap &gt;/dev/null 2&gt;&amp;1; then
+    echo "debtmap pre-commit: debtmap is not installed or not on PATH" &gt;&amp;2
     exit 1
 fi
+
+exec debtmap validate . -v
 </code></pre>
 <p>Make it executable:</p>
 <pre><code class="language-bash">chmod +x .git/hooks/pre-commit
